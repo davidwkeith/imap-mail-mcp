@@ -1,4 +1,4 @@
-// iCloud Mail over IMAP (read, drafts) and SMTP (send a saved draft).
+// One mail account over IMAP (read, drafts) and SMTP (send a saved draft). The defaults are iCloud Mail's.
 // Each call opens one IMAP connection and closes it at the end.
 import { ImapFlow } from 'imapflow';
 import nodemailer from 'nodemailer';
@@ -38,7 +38,7 @@ export class Mail {
       await client.connect();
     } catch (err) {
       this.log('imap.connect', 'error', err.code || err.responseStatus || 'connect');
-      throw new MailError('Could not sign in to iCloud Mail. Check the app-specific password.');
+      throw new MailError('Could not sign in to the mail server. Check the user name and the app password.');
     }
     try {
       return await fn(client);
@@ -256,8 +256,8 @@ export class Mail {
       const transport = nodemailer.createTransport({
         host: this.config.smtp.host,
         port: this.config.smtp.port,
-        secure: false,
-        requireTLS: !this.config.testMode,
+        secure: this.config.smtp.secure,
+        requireTLS: !this.config.smtp.secure && !this.config.testMode,
         auth: { user: this.config.account, pass },
         logger: false,
         tls: this.config.testMode ? { rejectUnauthorized: false } : undefined,
@@ -266,16 +266,16 @@ export class Mail {
         await transport.sendMail({ envelope: { from: this.config.from, to: recipients }, raw: outgoing });
       } catch (err) {
         this.log('smtp.send', 'error', err.responseCode || err.code || 'send');
-        throw new MailError('iCloud did not accept the message for sending.');
+        throw new MailError('The mail server did not accept the message for sending.');
       } finally {
         transport.close();
       }
       recordSend(messageId);
 
-      const sent = await this.specialMailbox(client, '\\Sent', ['Sent Messages', 'Sent']);
+      const sent = await this.specialMailbox(client, '\\Sent', ['Sent Messages', 'Sent', 'Sent Items', 'Sent Mail']);
       await client.append(sent, outgoing, ['\\Seen']);
       // Move the draft to Trash so that it cannot be sent twice. You can restore it from Trash.
-      const trash = await this.specialMailbox(client, '\\Trash', ['Deleted Messages', 'Trash']);
+      const trash = await this.specialMailbox(client, '\\Trash', ['Deleted Messages', 'Trash', 'Deleted Items', 'Deleted']);
       const lock = await client.getMailboxLock(drafts);
       try {
         await client.messageMove(String(uid), trash, { uid: true });

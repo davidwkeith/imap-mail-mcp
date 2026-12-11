@@ -1,4 +1,4 @@
-// HTTP entry point. It listens on 127.0.0.1 only. cloudflared forwards studio.dwk.io to it.
+// HTTP entry point. It listens on 127.0.0.1 only. A tunnel or reverse proxy forwards PUBLIC_URL to it.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -64,7 +64,7 @@ export function createApp(config = loadConfig()) {
     provider,
     issuerUrl: config.publicUrl,
     resourceServerUrl: config.mcpUrl,
-    resourceName: 'iCloud Mail',
+    resourceName: 'Mail',
   }));
   app.use(provider.router());
 

@@ -1,13 +1,13 @@
-# iCloud Mail for Claude
+# icloud-mail-mcp
 
-A remote MCP server that gives Claude access to one iCloud Mail account. It runs on your Mac and Claude reaches it through a Cloudflare Tunnel.
+A remote [MCP](https://modelcontextprotocol.io) server that gives Claude access to one mail account over IMAP and SMTP. The defaults are for iCloud Mail, but it works with any mail service that lets you sign in to IMAP and SMTP with a password or an app password.
 
 - Claude can read mail and save drafts.
 - Claude can send only a draft that is already in your Drafts mailbox. Set `send_draft` to "Needs approval" in Claude, so that you approve each send.
-- The iCloud app-specific password stays in the macOS Keychain.
+- The app password stays in the macOS Keychain, or in a file that only you can read.
 - Claude signs in with OAuth. You approve the connection with a passkey.
 
-Design: [iCloud Mail connector spec](https://claude.ai/artifact/AjPBMk7eka5k6HNzumjebm).
+It runs on a computer that you control. Claude reaches it at a public HTTPS address, for example through a Cloudflare Tunnel.
 
 ## Tools
 
@@ -21,97 +21,171 @@ Design: [iCloud Mail connector spec](https://claude.ai/artifact/AjPBMk7eka5k6HNz
 | `create_draft` | Saves a draft in Drafts | Adds a draft |
 | `send_draft` | Sends a saved draft by its UID, copies it to Sent, moves the draft to Trash | Sends mail |
 
-## Install on the Mac Studio
+The server finds Drafts, Sent and Trash by their IMAP special-use flags. If the server has no flags, it looks for the usual names, for example "Sent Messages", "Sent" and "Sent Items".
 
-You need Homebrew, Node 20 or later, `cloudflared`, and the dwk.io zone in Cloudflare.
+## Requirements
 
-1. Install the tools and the code:
+- macOS or Linux, with Node 20 or later.
+- A mail account with IMAP and SMTP access and an app password. Services that allow only OAuth sign-in for IMAP do not work yet.
+- A public HTTPS host name that forwards to this server. The steps below use a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). Any HTTPS reverse proxy works.
+
+## Settings
+
+The server reads its settings from environment variables. The service files in `deploy/` set them.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MAIL_USER` | (required) | The IMAP and SMTP user name. Also the Keychain account name. |
+| `MAIL_FROM` | `MAIL_USER` | The address your drafts come from. |
+| `PUBLIC_URL` | (required) | The public HTTPS address of this server, for example `https://mail.example.com`. |
+| `MAIL_PASSWORD_FILE` | (none) | A file that holds the app password. Required on Linux. |
+| `IMAP_HOST`, `IMAP_PORT` | `imap.mail.me.com`, `993` | The IMAP server. |
+| `IMAP_SECURE` | `1` | `0` turns off TLS. Use it only for a local test server. |
+| `IMAP_USER` | `MAIL_USER` | Set it only if the IMAP user name is different. |
+| `SMTP_HOST`, `SMTP_PORT` | `smtp.mail.me.com`, `587` | The SMTP server. |
+| `SMTP_SECURE` | `0` | `1` for implicit TLS, usually on port 465. With `0`, the server must offer STARTTLS. |
+| `PORT` | `8787` | The local port. The server listens on 127.0.0.1 only. |
+| `DATA_DIR` | `~/Library/Application Support/icloud-mail-mcp` on macOS, `~/.local/share/icloud-mail-mcp` on Linux | Where the OAuth and passkey state is kept. |
+| `SENDS_PER_DAY` | `20` | The most drafts `send_draft` can send in one day. |
+| `CALLS_PER_MINUTE` | `60` | The most tool calls in one minute. |
+
+### iCloud Mail
+
+- Make an app password at [account.apple.com](https://account.apple.com) > Sign-In and Security > App-Specific Passwords.
+- `MAIL_USER` is your @icloud.com, @me.com or @mac.com address. An address on a custom email domain may not work as the user name, even if you use it to sign in to your Apple Account. See Apple's [iCloud Mail server settings](https://support.apple.com/102525). If the sign-in fails, set `IMAP_USER` to the part before the @.
+- To send from your [custom email domain](https://support.apple.com/102540), set `MAIL_FROM` to that address.
+- You need not set the server variables. The defaults are iCloud's.
+
+### Other mail services
+
+Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from your service's IMAP and SMTP settings. Most services need an app password when two-factor sign-in is on.
+
+## Install
+
+1. Get the code and install it:
 
    ```sh
-   brew install node cloudflared
-   cd ~/Developer/icloud-mail-mcp
+   git clone https://github.com/davidwkeith/icloud-mail-mcp.git
+   cd icloud-mail-mcp
    npm ci --omit=dev
    ```
 
-2. Make an app-specific password at [account.apple.com](https://account.apple.com) > Sign-In and Security > App-Specific Passwords. Name it "Claude Mail".
-
-3. Save the password in the Keychain and test the sign-in. `ICLOUD_USER` is the address you sign in to iCloud Mail with: your @icloud.com, @me.com or @mac.com address. An address on a custom email domain may not work here, even if you use it to sign in to your Apple Account. See Apple's [iCloud Mail server settings](https://support.apple.com/102525).
+2. Set the settings for this shell. Use your own values:
 
    ```sh
-   export ICLOUD_USER=you@icloud.com
-   npm run setup -- password
+   export MAIL_USER=you@icloud.com
+   export MAIL_FROM=you@example.com   # optional
+   export PUBLIC_URL=https://mail.example.com
+   ```
+
+   For a service other than iCloud, also export the `IMAP_*` and `SMTP_*` settings.
+
+3. Save the app password.
+
+   - **macOS:** `npm run setup -- password` saves it in your login Keychain. It asks for the password, so the password does not go into your shell history.
+   - **Linux:** put the password in a file that only you can read:
+
+     ```sh
+     mkdir -p ~/.config/icloud-mail-mcp
+     install -m 600 /dev/null ~/.config/icloud-mail-mcp/password
+     # Open the file in an editor and paste the app password.
+     export MAIL_PASSWORD_FILE=~/.config/icloud-mail-mcp/password
+     ```
+
+4. Test the sign-in:
+
+   ```sh
    npm run setup -- check
    ```
 
-   If the check fails, set `IMAP_USER` to the part before the @ and try again.
+5. Run the server as a service.
 
-   `ICLOUD_FROM` is the address your drafts come from. Set it if you send from another address, for example one on your [custom email domain](https://support.apple.com/102540). If you do not set it, drafts come from `ICLOUD_USER`.
+   - **macOS** (a LaunchAgent, so that it can read your Keychain):
+
+     ```sh
+     sed -e "s#__NODE__#$(command -v node)#g" -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" \
+         -e "s#__MAIL_USER__#$MAIL_USER#g" -e "s#__MAIL_FROM__#${MAIL_FROM:-$MAIL_USER}#g" \
+         -e "s#__PUBLIC_URL__#$PUBLIC_URL#g" \
+       deploy/macos/icloud-mail-mcp.plist > ~/Library/LaunchAgents/local.icloud-mail-mcp.plist
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.icloud-mail-mcp.plist
+     ```
+
+     Add the other variables you set to the plist's `EnvironmentVariables`.
+
+   - **Linux** (a systemd user service):
+
+     ```sh
+     mkdir -p ~/.config/systemd/user
+     sed -e "s#__NODE__#$(command -v node)#g" -e "s#__REPO__#$PWD#g" \
+         -e "s#__MAIL_USER__#$MAIL_USER#g" -e "s#__MAIL_FROM__#${MAIL_FROM:-$MAIL_USER}#g" \
+         -e "s#__PUBLIC_URL__#$PUBLIC_URL#g" \
+       deploy/linux/icloud-mail-mcp.service > ~/.config/systemd/user/icloud-mail-mcp.service
+     systemctl --user daemon-reload
+     systemctl --user enable --now icloud-mail-mcp
+     ```
+
+     Add the other variables you set as `Environment=` lines.
+
+   Then check it:
 
    ```sh
-   export ICLOUD_FROM=you@example.com
-   ```
-
-4. Install the LaunchAgent:
-
-   ```sh
-   sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__ICLOUD_USER__#$ICLOUD_USER#g" -e "s#__ICLOUD_FROM__#${ICLOUD_FROM:-$ICLOUD_USER}#g" \
-     deploy/io.dwk.icloud-mail-mcp.plist > ~/Library/LaunchAgents/io.dwk.icloud-mail-mcp.plist
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.dwk.icloud-mail-mcp.plist
    curl -s http://127.0.0.1:8787/healthz
    ```
 
-   If `node` is not at `/opt/homebrew/bin/node`, change the path in the plist (`which node`).
-
-5. Make the tunnel. First check that studio.dwk.io serves nothing else. If it does, use another name, for example mail.studio.dwk.io, here and in `PUBLIC_URL`.
+6. Make the public HTTPS address. With a Cloudflare Tunnel, use the host name from `PUBLIC_URL`. First check that the host name serves nothing else.
 
    ```sh
    cloudflared tunnel login
-   cloudflared tunnel create icloud-mail
-   cloudflared tunnel route dns icloud-mail studio.dwk.io
+   cloudflared tunnel create mail-mcp
+   cloudflared tunnel route dns mail-mcp mail.example.com
    ```
 
-   Copy `deploy/cloudflared-config.yml` to `~/.cloudflared/config.yml`, fill in the tunnel ID, then:
+   Copy `deploy/cloudflare/cloudflared-config.yml` to `~/.cloudflared/config.yml`. Fill in the host name, your home folder and the tunnel ID. Then [run the tunnel as a service](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/local-management/as-a-service/):
 
    ```sh
    sudo cloudflared service install
    ```
 
-6. Add the Cloudflare WAF rule in `deploy/waf-rule.txt`.
+7. Optional: add the Cloudflare WAF rule in `deploy/cloudflare/waf-rule.txt`. It lets only Anthropic's IP addresses reach the MCP and token endpoints.
 
-7. Add a passkey:
+8. Add a passkey:
 
    ```sh
    npm run setup -- passkey
    ```
 
-   Open https://studio.dwk.io/setup, type the code, and save the passkey.
+   Open the `/setup` address that it shows, type the code, and save the passkey on your phone or computer.
 
-8. In Claude, open Settings > Connectors > Add custom connector. Use `https://studio.dwk.io/mcp`. Approve with your passkey. Then set `send_draft` to "Needs approval".
+9. In Claude, open Settings > Connectors > Add custom connector. Use your `PUBLIC_URL` with `/mcp` at the end, for example `https://mail.example.com/mcp`. Approve with your passkey. Then set `send_draft` to "Needs approval".
 
 ## Sign Claude out
 
 Any one of these works:
 
-- `npm run setup -- revoke`, then restart the LaunchAgent.
-- Delete the app-specific password at account.apple.com.
-- Stop the tunnel: `sudo launchctl bootout system/com.cloudflare.cloudflared`.
+- Run `npm run setup -- revoke`, then restart the service.
+- Delete the app password at your mail service.
+- Stop the tunnel.
 
 ## Logs
 
-`~/Library/Logs/icloud-mail-mcp.log` has one JSON line for each event: the time, the event name, a status and a short code. It holds no mail text, addresses or secrets.
+There is one JSON line for each event: the time, the event name, a status and a short code. The log holds no mail text, addresses or secrets.
+
+- macOS: `~/Library/Logs/icloud-mail-mcp.log`
+- Linux: `journalctl --user -u icloud-mail-mcp`
 
 ## Test
 
-The tests use a [GreenMail](https://greenmail-mail-test.github.io/greenmail/) test server.
+The mail tests use a [GreenMail](https://greenmail-mail-test.github.io/greenmail/) test server.
 
 ```sh
+npm ci
 docker run -d --name greenmail --network host \
   -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=127.0.0.1 -Dgreenmail.auth.disabled=false -Dgreenmail.users=test:test@example.com,friend:friend@example.com,other:other@example.com -Dgreenmail.users.login=email" \
   greenmail/standalone:2.1.5
 npm test
 ```
 
-`test/passkey.test.js` uses a software authenticator in place of Touch ID. It needs no mail server.
+`test/passkey.test.js` uses a software authenticator in place of a real passkey. It and `test/config.test.js` need no mail server.
 
 ## License
 

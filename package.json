@@ -1,7 +1,7 @@
 {
   "name": "icloud-mail-mcp",
   "version": "0.1.0",
-  "description": "A remote MCP server that gives Claude access to one iCloud Mail account over IMAP and SMTP.",
+  "description": "A remote MCP server that gives Claude access to one mail account over IMAP and SMTP, with defaults for iCloud Mail.",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

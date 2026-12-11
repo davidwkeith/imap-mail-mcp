@@ -1,0 +1,20 @@
+# A systemd user service. The README install steps fill in the __PLACEHOLDERS__.
+# To keep it running when you are signed out: loginctl enable-linger $USER
+[Unit]
+Description=Mail MCP server for Claude
+After=network-online.target
+
+[Service]
+ExecStart=__NODE__ __REPO__/src/server.js
+WorkingDirectory=__REPO__
+Environment=MAIL_USER=__MAIL_USER__
+Environment=MAIL_FROM=__MAIL_FROM__
+Environment=MAIL_PASSWORD_FILE=%h/.config/icloud-mail-mcp/password
+Environment=PUBLIC_URL=__PUBLIC_URL__
+Environment=PORT=8787
+Environment=NODE_ENV=production
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

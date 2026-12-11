@@ -83,12 +83,12 @@ export class SingleUserOAuthProvider {
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connect iCloud Mail</title><link rel="stylesheet" href="/static/style.css"></head>
+<title>Connect your mail to Claude</title><link rel="stylesheet" href="/static/style.css"></head>
 <body><main data-pending="${escapeHtml(id)}">
-<h1>Connect iCloud Mail</h1>
+<h1>Connect your mail to Claude</h1>
 <p><strong>${escapeHtml(name)}</strong> asks for access to the mailbox <strong>${escapeHtml(this.config.account)}</strong>.</p>
 <p>It can read mail, save drafts, and send a saved draft. After approval, it returns to <strong>${escapeHtml(redirectHost)}</strong>.</p>
-${ready ? '' : '<p class="warn">No passkey is set up. Run <code>npm run setup</code> on the Mac first.</p>'}
+${ready ? '' : '<p class="warn">No passkey is set up. Run <code>npm run setup -- passkey</code> on the server first.</p>'}
 <p class="buttons"><button id="approve" ${ready ? '' : 'disabled'}>Approve with passkey</button>
 <button id="deny" class="secondary">Deny</button></p>
 <p id="status" role="status"></p>
@@ -293,7 +293,7 @@ ${ready ? '' : '<p class="warn">No passkey is set up. Run <code>npm run setup</c
     r.post('/setup/options', body, async (req, res) => {
       if (!setupValid(req.body?.code)) return res.status(403).json({ error: 'The setup code is not valid.' });
       const options = await generateRegistrationOptions({
-        rpName: 'iCloud Mail for Claude',
+        rpName: 'Mail for Claude',
         rpID: this.rpID,
         userName: this.config.account,
         attestationType: 'none',
