@@ -192,7 +192,7 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
 
 Any one of these works:
 
-- Run `npm run setup -- revoke`, then restart the service.
+- Run `npm run setup -- revoke`. The running server sees the change at its next request.
 - Delete the app password at your mail service.
 - Stop the tunnel.
 

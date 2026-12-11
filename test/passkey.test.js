@@ -10,6 +10,7 @@ import { isoCBOR } from '@simplewebauthn/server/helpers';
 import { loadConfig } from '../src/config.js';
 import { createApp } from '../src/server.js';
 import { createSetupCode } from '../src/oauth.js';
+import { Store } from '../src/store.js';
 
 const PORT = 18788;
 const ORIGIN = `http://localhost:${PORT}`;
@@ -83,7 +84,8 @@ async function startAuthorize(method = 'none') {
 test('passkey setup needs the one-time code', async () => {
   const auth = new SoftAuthenticator('localhost');
   assert.equal((await post('/setup/options', { code: 'guess' })).status, 403);
-  const code = createSetupCode(ctx.store);
+  // Make the code the way `npm run setup -- passkey` does: in another Store, while the server runs.
+  const code = createSetupCode(new Store(dataDir));
   const options = await post('/setup/options', { code });
   assert.equal(options.status, 200);
   assert.equal(options.body.rp.id, 'localhost');

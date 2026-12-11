@@ -47,7 +47,7 @@ function revoke() {
   store.data.refreshTokens = {};
   store.data.codes = {};
   store.save();
-  console.log('All Claude sessions are signed out. Restart the server.');
+  console.log('All Claude sessions are signed out.');
 }
 
 try {
