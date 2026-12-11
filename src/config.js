@@ -11,6 +11,7 @@ function required(name) {
 export function loadConfig(env = process.env) {
   const publicUrl = new URL(env.PUBLIC_URL || 'https://studio.dwk.io');
   const testMode = env.ICLOUD_MCP_TEST_MODE === '1';
+  const account = testMode ? env.ICLOUD_USER || 'test@example.com' : required('ICLOUD_USER');
   return {
     publicUrl,
     // The MCP endpoint. Claude connects to this URL.
@@ -18,7 +19,11 @@ export function loadConfig(env = process.env) {
     host: env.HOST || '127.0.0.1',
     port: Number(env.PORT || 8787),
     dataDir: env.DATA_DIR || path.join(os.homedir(), 'Library', 'Application Support', 'icloud-mail-mcp'),
-    account: testMode ? env.ICLOUD_USER || 'test@example.com' : required('ICLOUD_USER'),
+    // The address you sign in to iCloud Mail with: your @icloud.com, @me.com or @mac.com address.
+    account,
+    // The address your drafts come from. It can be any address that iCloud Mail lets you
+    // send from, for example an address on your custom email domain. The default is ICLOUD_USER.
+    from: (env.ICLOUD_FROM || '').trim() || account,
     keychainService: env.KEYCHAIN_SERVICE || 'icloud-mail-mcp',
     imap: {
       // iCloud accepts the full address. If it does not, set IMAP_USER to the name before the @.

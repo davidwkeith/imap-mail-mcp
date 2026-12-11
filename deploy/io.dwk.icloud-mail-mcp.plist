@@ -13,6 +13,7 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>ICLOUD_USER</key><string>__ICLOUD_USER__</string>
+    <key>ICLOUD_FROM</key><string>__ICLOUD_FROM__</string>
     <key>PUBLIC_URL</key><string>https://studio.dwk.io</string>
     <key>PORT</key><string>8787</string>
     <key>NODE_ENV</key><string>production</string>

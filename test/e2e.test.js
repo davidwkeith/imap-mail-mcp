@@ -28,7 +28,7 @@ const imap = (user, pass) => new ImapFlow({ host: '127.0.0.1', port: 3143, secur
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icloud-mcp-'));
   const config = loadConfig({
-    ICLOUD_MCP_TEST_MODE: '1', ICLOUD_USER: 'test@example.com', ICLOUD_APP_PASSWORD: 'test',
+    ICLOUD_MCP_TEST_MODE: '1', ICLOUD_USER: 'test@example.com', ICLOUD_FROM: 'me@custom.example', ICLOUD_APP_PASSWORD: 'test',
     PUBLIC_URL: BASE, PORT: String(PORT), DATA_DIR: dataDir,
     IMAP_HOST: '127.0.0.1', IMAP_PORT: '3143', IMAP_SECURE: '0', SMTP_HOST: '127.0.0.1', SMTP_PORT: '3025',
     SENDS_PER_DAY: '5',
@@ -207,6 +207,8 @@ test('mail tools: read, draft, send with approval', async () => {
   const head = got.source.toString().split(/\r?\n\r?\n/)[0];
   await f.logout();
   assert.ok(head.includes(`In-Reply-To: ${MSGID}`));
+  // The From line is the ICLOUD_FROM address, not the sign-in address.
+  assert.match(head, /^From: me@custom\.example$/im);
   assert.doesNotMatch(head, /^Bcc:/im);
   assert.doesNotMatch(head, /other@example\.com/);
   // The Bcc recipient got it too.
