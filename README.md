@@ -132,15 +132,24 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
    curl -s http://127.0.0.1:8787/healthz
    ```
 
-6. Make the public HTTPS address. With a Cloudflare Tunnel, use the host name from `PUBLIC_URL`. First check that the host name serves nothing else.
+6. Make the public HTTPS address. With a Cloudflare Tunnel, the host name comes from `PUBLIC_URL`. First make sure that no other DNS record uses this host name, because the route command adds a CNAME record for it.
 
    ```sh
+   MCP_HOST="${PUBLIC_URL#https://}"
    cloudflared tunnel login
-   cloudflared tunnel create mail-mcp
-   cloudflared tunnel route dns mail-mcp mail.example.com
+   cloudflared tunnel create imap-mail-mcp
+   cloudflared tunnel route dns imap-mail-mcp "$MCP_HOST"
    ```
 
-   Copy `deploy/cloudflare/cloudflared-config.yml` to `~/.cloudflared/config.yml`. Fill in the host name, your home folder and the tunnel ID. Then [run the tunnel as a service](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/local-management/as-a-service/):
+   `tunnel create` shows the tunnel ID. Write the tunnel configuration with it:
+
+   ```sh
+   TUNNEL_ID=paste-the-tunnel-id-here
+   sed -e "s#__HOSTNAME__#$MCP_HOST#g" -e "s#__HOME__#$HOME#g" -e "s#__TUNNEL_ID__#$TUNNEL_ID#g" \
+     deploy/cloudflare/cloudflared-config.yml > ~/.cloudflared/config.yml
+   ```
+
+   Then [run the tunnel as a service](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/local-management/as-a-service/):
 
    ```sh
    sudo cloudflared service install

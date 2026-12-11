@@ -1,7 +1,8 @@
 # ~/.cloudflared/config.yml
-# Make the tunnel first: cloudflared tunnel create mail-mcp
-# Replace __HOSTNAME__ with the host name in PUBLIC_URL, for example mail.example.com.
-tunnel: mail-mcp
+# Make the tunnel first: cloudflared tunnel create imap-mail-mcp
+# The README install step 6 fills in __HOSTNAME__ (the host name in PUBLIC_URL),
+# __HOME__ and __TUNNEL_ID__.
+tunnel: imap-mail-mcp
 credentials-file: __HOME__/.cloudflared/__TUNNEL_ID__.json
 ingress:
   - hostname: __HOSTNAME__
