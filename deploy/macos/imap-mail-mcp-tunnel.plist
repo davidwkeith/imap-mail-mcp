@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A LaunchAgent that runs the Cloudflare Tunnel for this server with its own config file, -->
+<!-- so that it does not change ~/.cloudflared/config.yml or other tunnels. -->
+<!-- The README install steps fill in the __PLACEHOLDERS__. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.imap-mail-mcp-tunnel</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__CLOUDFLARED__</string>
+    <string>tunnel</string>
+    <string>--config</string>
+    <string>__HOME__/.cloudflared/imap-mail-mcp.yml</string>
+    <string>run</string>
+    <string>imap-mail-mcp</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/imap-mail-mcp-tunnel.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/imap-mail-mcp-tunnel.log</string>
+</dict>
+</plist>

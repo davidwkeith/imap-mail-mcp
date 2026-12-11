@@ -1,0 +1,14 @@
+# A systemd user service that runs the Cloudflare Tunnel for this server with its own
+# config file, so that it does not change ~/.cloudflared/config.yml or other tunnels.
+# The README install steps fill in the __PLACEHOLDERS__.
+[Unit]
+Description=Cloudflare Tunnel for the mail MCP server
+After=network-online.target
+
+[Service]
+ExecStart=__CLOUDFLARED__ tunnel --config %h/.cloudflared/imap-mail-mcp.yml run imap-mail-mcp
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
