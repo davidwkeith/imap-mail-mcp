@@ -30,6 +30,16 @@ function isLoopback(uri) {
   }
 }
 
+// The scheme and host of a redirect URI, for a log line. The rest stays out of the log.
+function redirectLabel(uri) {
+  try {
+    const u = new URL(uri);
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return 'invalid';
+  }
+}
+
 export function redirectAllowed(config, uri) {
   return config.allowedRedirects.includes(uri) || (config.allowLoopbackRedirects && isLoopback(uri));
 }
@@ -51,9 +61,12 @@ export class SingleUserOAuthProvider {
       registerClient(client) {
         const uris = client.redirect_uris || [];
         if (!uris.length || !uris.every((u) => redirectAllowed(config, String(u)))) {
+          const bad = uris.map(String).find((u) => !redirectAllowed(config, u));
+          provider.log('oauth.register', 'rejected', bad ? `redirect ${redirectLabel(bad)}` : 'no redirect');
           throw new InvalidClientMetadataError('This server accepts only the Claude callback URL.');
         }
         if (client.token_endpoint_auth_method && client.token_endpoint_auth_method !== 'none') {
+          provider.log('oauth.register', 'rejected', `auth ${client.token_endpoint_auth_method}`);
           // Public clients only. Claude uses PKCE without a client secret.
           throw new InvalidClientMetadataError('Use token_endpoint_auth_method "none".');
         }
