@@ -29,7 +29,7 @@ export function registerTools(server, { mail, config, store, log }) {
 
   server.registerTool('list_mailboxes', {
     title: 'List mailboxes',
-    description: 'List the iCloud Mail mailboxes with message and unread counts.',
+    description: 'List the mailboxes with message and unread counts.',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap('list_mailboxes', async () => json('Mailboxes:', await mail.listMailboxes())));
@@ -96,7 +96,7 @@ export function registerTools(server, { mail, config, store, log }) {
 
   server.registerTool('create_draft', {
     title: 'Create draft',
-    description: 'Save a new plain-text draft in your iCloud Drafts mailbox. It sends nothing. You can read and change the draft in Mail before you send it.',
+    description: 'Save a new plain-text draft in your Drafts mailbox. It sends nothing. You can read and change the draft in your mail app before you send it.',
     inputSchema: {
       to: z.array(addr).max(50).default([]),
       cc: z.array(addr).max(50).default([]),

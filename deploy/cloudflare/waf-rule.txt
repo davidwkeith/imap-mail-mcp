@@ -1,14 +1,14 @@
-Cloudflare dashboard > dwk.io > Security > WAF > Custom rules > Create rule
+Cloudflare dashboard > your zone > Security > WAF > Custom rules > Create rule
 Name: Only Anthropic reaches the MCP and token endpoints
 Action: Block
-Expression:
+Expression (replace __HOSTNAME__ with the host name in PUBLIC_URL):
 
-(http.host eq "studio.dwk.io"
+(http.host eq "__HOSTNAME__"
  and (starts_with(http.request.uri.path, "/mcp")
       or http.request.uri.path in {"/token" "/register" "/revoke"}
       or starts_with(http.request.uri.path, "/.well-known/"))
  and not ip.src in {160.79.104.0/21 153.61.208.0/20})
 
 Leave /authorize, /consent/*, /setup and /static/* open: your own browser opens them.
-Check Anthropic's current IP range before you save: https://platform.claude.com/docs/en/api/ip-addresses
+Check Anthropic's current IP ranges before you save: https://platform.claude.com/docs/en/api/ip-addresses
 All Anthropic customers share these addresses, so this rule is one layer. The OAuth sign-in with your passkey is the main control.

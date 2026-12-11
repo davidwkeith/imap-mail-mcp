@@ -61,7 +61,7 @@ const post = async (url, body) => {
 
 before(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icloud-mcp-pk-'));
-  ctx = createApp(loadConfig({ ICLOUD_MCP_TEST_MODE: '1', ICLOUD_USER: 'test@example.com', PUBLIC_URL: ORIGIN, DATA_DIR: dataDir }));
+  ctx = createApp(loadConfig({ ICLOUD_MCP_TEST_MODE: '1', MAIL_USER: 'test@example.com', PUBLIC_URL: ORIGIN, DATA_DIR: dataDir }));
   server = ctx.app.listen(PORT, '127.0.0.1');
 });
 

@@ -1,8 +1,0 @@
-# ~/.cloudflared/config.yml
-# Make the tunnel first: cloudflared tunnel create icloud-mail
-tunnel: icloud-mail
-credentials-file: __HOME__/.cloudflared/__TUNNEL_ID__.json
-ingress:
-  - hostname: studio.dwk.io
-    service: http://127.0.0.1:8787
-  - service: http_status:404
