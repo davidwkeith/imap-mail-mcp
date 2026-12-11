@@ -65,18 +65,26 @@ export class SingleUserOAuthProvider {
           provider.log('oauth.register', 'rejected', bad ? `redirect ${redirectLabel(bad)}` : 'no redirect');
           throw new InvalidClientMetadataError('This server accepts only the Claude callback URL.');
         }
-        if (client.token_endpoint_auth_method && client.token_endpoint_auth_method !== 'none') {
-          provider.log('oauth.register', 'rejected', `auth ${client.token_endpoint_auth_method}`);
-          // Public clients only. Claude uses PKCE without a client secret.
-          throw new InvalidClientMetadataError('Use token_endpoint_auth_method "none".');
+        // Claude registers with "client_secret_post", so the SDK gives it a secret that it sends to /token.
+        // A client that asks for "none" uses PKCE alone. The SDK reads the secret only from the form
+        // body, so "client_secret_basic" cannot work here.
+        const method = client.token_endpoint_auth_method || 'none';
+        if (method !== 'none' && method !== 'client_secret_post') {
+          provider.log('oauth.register', 'rejected', `auth ${method}`);
+          throw new InvalidClientMetadataError('Use token_endpoint_auth_method "client_secret_post" or "none".');
         }
         const full = {
           ...client,
-          token_endpoint_auth_method: 'none',
+          token_endpoint_auth_method: method,
           client_id: `client_${randomToken(16)}`,
           client_id_issued_at: Math.floor(Date.now() / 1000),
         };
-        delete full.client_secret;
+        if (method === 'none') {
+          delete full.client_secret;
+          delete full.client_secret_expires_at;
+        } else if (!full.client_secret) {
+          throw new InvalidClientMetadataError('No client secret was made.');
+        }
         provider.store.data.clients[full.client_id] = full;
         provider.store.save();
         provider.log('oauth.register', 'ok');
