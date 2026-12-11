@@ -141,19 +141,40 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
    cloudflared tunnel route dns imap-mail-mcp "$MCP_HOST"
    ```
 
-   `tunnel create` shows the tunnel ID. Write the tunnel configuration with it:
+   `tunnel create` shows the tunnel ID. Write the tunnel configuration to its own file, so that other tunnels and `~/.cloudflared/config.yml` stay as they are:
 
    ```sh
    TUNNEL_ID=paste-the-tunnel-id-here
    sed -e "s#__HOSTNAME__#$MCP_HOST#g" -e "s#__HOME__#$HOME#g" -e "s#__TUNNEL_ID__#$TUNNEL_ID#g" \
-     deploy/cloudflare/cloudflared-config.yml > ~/.cloudflared/config.yml
+     deploy/cloudflare/cloudflared-config.yml > ~/.cloudflared/imap-mail-mcp.yml
    ```
 
-   Then [run the tunnel as a service](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/local-management/as-a-service/):
+   Test the tunnel in the foreground. While it runs, `https://$MCP_HOST/healthz` must answer. Then stop it with Control-C.
 
    ```sh
-   sudo cloudflared service install
+   cloudflared tunnel --config ~/.cloudflared/imap-mail-mcp.yml run imap-mail-mcp
    ```
+
+   Run the tunnel as a service:
+
+   - **macOS:**
+
+     ```sh
+     sed -e "s#__CLOUDFLARED__#$(command -v cloudflared)#g" -e "s#__HOME__#$HOME#g" \
+       deploy/macos/imap-mail-mcp-tunnel.plist > ~/Library/LaunchAgents/local.imap-mail-mcp-tunnel.plist
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.imap-mail-mcp-tunnel.plist
+     ```
+
+   - **Linux:**
+
+     ```sh
+     sed -e "s#__CLOUDFLARED__#$(command -v cloudflared)#g" \
+       deploy/linux/imap-mail-mcp-tunnel.service > ~/.config/systemd/user/imap-mail-mcp-tunnel.service
+     systemctl --user daemon-reload
+     systemctl --user enable --now imap-mail-mcp-tunnel
+     ```
+
+   `cloudflared tunnel info imap-mail-mcp` then shows the tunnel's connections.
 
 7. Optional: add the Cloudflare WAF rule in `deploy/cloudflare/waf-rule.txt`. It lets only Anthropic's IP addresses reach the MCP and token endpoints.
 
@@ -179,8 +200,8 @@ Any one of these works:
 
 There is one JSON line for each event: the time, the event name, a status and a short code. The log holds no mail text, addresses or secrets.
 
-- macOS: `~/Library/Logs/imap-mail-mcp.log`
-- Linux: `journalctl --user -u imap-mail-mcp`
+- macOS: `~/Library/Logs/imap-mail-mcp.log` (server) and `~/Library/Logs/imap-mail-mcp-tunnel.log` (tunnel)
+- Linux: `journalctl --user -u imap-mail-mcp` and `journalctl --user -u imap-mail-mcp-tunnel`
 
 ## Test
 
