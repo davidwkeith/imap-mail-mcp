@@ -206,7 +206,7 @@ export class Mail {
   }
 
   async createDraft({ to = [], cc = [], bcc = [], subject = '', body = '', replyTo }) {
-    const from = this.config.account;
+    const from = this.config.from;
     return this.withClient(async (client) => {
       const headers = {};
       let finalSubject = subject;
@@ -237,8 +237,8 @@ export class Mail {
       const { msg, parsed } = await this.fetchParsed(client, drafts, uid);
       if (!msg.flags?.has('\\Draft')) throw new MailError('That message is not a draft.');
       const fromAddr = parsed.from?.value?.[0]?.address?.toLowerCase();
-      if (fromAddr !== this.config.account.toLowerCase()) {
-        throw new MailError('The draft must be from your iCloud address.');
+      if (fromAddr !== this.config.from.toLowerCase()) {
+        throw new MailError('The draft must be from your From address.');
       }
       const recipients = [parsed.to, parsed.cc, parsed.bcc]
         .flatMap((f) => (f?.value || []).map((a) => a.address))
@@ -263,7 +263,7 @@ export class Mail {
         tls: this.config.testMode ? { rejectUnauthorized: false } : undefined,
       });
       try {
-        await transport.sendMail({ envelope: { from: this.config.account, to: recipients }, raw: outgoing });
+        await transport.sendMail({ envelope: { from: this.config.from, to: recipients }, raw: outgoing });
       } catch (err) {
         this.log('smtp.send', 'error', err.responseCode || err.code || 'send');
         throw new MailError('iCloud did not accept the message for sending.');

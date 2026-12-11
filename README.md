@@ -35,7 +35,7 @@ You need Homebrew, Node 20 or later, `cloudflared`, and the dwk.io zone in Cloud
 
 2. Make an app-specific password at [account.apple.com](https://account.apple.com) > Sign-In and Security > App-Specific Passwords. Name it "Claude Mail".
 
-3. Save the password in the Keychain and test the sign-in. Use your full iCloud address:
+3. Save the password in the Keychain and test the sign-in. `ICLOUD_USER` is the address you sign in to iCloud Mail with: your @icloud.com, @me.com or @mac.com address. An address on a custom email domain may not work here, even if you use it to sign in to your Apple Account. See Apple's [iCloud Mail server settings](https://support.apple.com/102525).
 
    ```sh
    export ICLOUD_USER=you@icloud.com
@@ -45,10 +45,16 @@ You need Homebrew, Node 20 or later, `cloudflared`, and the dwk.io zone in Cloud
 
    If the check fails, set `IMAP_USER` to the part before the @ and try again.
 
+   `ICLOUD_FROM` is the address your drafts come from. Set it if you send from another address, for example one on your [custom email domain](https://support.apple.com/102540). If you do not set it, drafts come from `ICLOUD_USER`.
+
+   ```sh
+   export ICLOUD_FROM=you@example.com
+   ```
+
 4. Install the LaunchAgent:
 
    ```sh
-   sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__ICLOUD_USER__#$ICLOUD_USER#g" \
+   sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__ICLOUD_USER__#$ICLOUD_USER#g" -e "s#__ICLOUD_FROM__#${ICLOUD_FROM:-$ICLOUD_USER}#g" \
      deploy/io.dwk.icloud-mail-mcp.plist > ~/Library/LaunchAgents/io.dwk.icloud-mail-mcp.plist
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.dwk.icloud-mail-mcp.plist
    curl -s http://127.0.0.1:8787/healthz
