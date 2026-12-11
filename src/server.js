@@ -60,6 +60,15 @@ export function createApp(config = loadConfig()) {
   app.get('/static/webauthn.js', (_req, res) =>
     res.sendFile(path.join(here, '..', 'node_modules', '@simplewebauthn', 'browser', 'dist', 'bundle', 'index.umd.min.js')));
 
+  // One line for each request to the sign-in endpoints, so that a request that never arrives
+  // (a firewall rule, a tunnel fault) is easy to tell from one that the server refused.
+  app.use((req, res, next) => {
+    const p = req.path;
+    if (p.startsWith('/.well-known/') || ['/register', '/authorize', '/token', '/revoke'].includes(p)) {
+      res.on('finish', () => log('http', res.statusCode, p));
+    }
+    next();
+  });
   app.use(mcpAuthRouter({
     provider,
     issuerUrl: config.publicUrl,
