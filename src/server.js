@@ -76,7 +76,7 @@ export function createApp(config = loadConfig()) {
 
   const handle = async (req, res) => {
     // Stateless mode: one server and one transport for each request.
-    const server = new McpServer({ name: 'icloud-mail', version: '0.1.0' });
+    const server = new McpServer({ name: 'imap-mail', version: '0.1.0' });
     registerTools(server, { mail, config, store, log });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {

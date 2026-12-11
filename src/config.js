@@ -9,12 +9,12 @@ function required(env, name) {
 }
 
 function defaultDataDir() {
-  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'icloud-mail-mcp');
-  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'icloud-mail-mcp');
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'imap-mail-mcp');
+  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'imap-mail-mcp');
 }
 
 export function loadConfig(env = process.env) {
-  const testMode = env.ICLOUD_MCP_TEST_MODE === '1';
+  const testMode = env.MAIL_MCP_TEST_MODE === '1';
   // The public HTTPS address of this server, for example https://mail.example.com.
   const publicUrl = new URL(env.PUBLIC_URL || (testMode ? 'http://127.0.0.1:8787' : required(env, 'PUBLIC_URL')));
   // ICLOUD_USER and ICLOUD_FROM are older names for MAIL_USER and MAIL_FROM.
@@ -35,7 +35,7 @@ export function loadConfig(env = process.env) {
     // Where the app password is. On macOS the default is the login Keychain.
     // Elsewhere, set MAIL_PASSWORD_FILE to a file that only you can read.
     passwordFile: env.MAIL_PASSWORD_FILE || undefined,
-    keychainService: env.KEYCHAIN_SERVICE || 'icloud-mail-mcp',
+    keychainService: env.KEYCHAIN_SERVICE || 'imap-mail-mcp',
     imap: {
       // Set IMAP_USER only if the IMAP user name is not MAIL_USER. iCloud Mail also accepts
       // the part of the address before the @.
