@@ -26,9 +26,9 @@ const counts = {};
 const imap = (user, pass) => new ImapFlow({ host: '127.0.0.1', port: 3143, secure: false, auth: { user, pass }, logger: false });
 
 before(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icloud-mcp-'));
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imap-mcp-'));
   const config = loadConfig({
-    ICLOUD_MCP_TEST_MODE: '1', MAIL_USER: 'test@example.com', MAIL_FROM: 'me@custom.example',
+    MAIL_MCP_TEST_MODE: '1', MAIL_USER: 'test@example.com', MAIL_FROM: 'me@custom.example',
     PUBLIC_URL: BASE, PORT: String(PORT), DATA_DIR: dataDir,
     IMAP_HOST: '127.0.0.1', IMAP_PORT: '3143', IMAP_SECURE: '0', SMTP_HOST: '127.0.0.1', SMTP_PORT: '3025',
     SENDS_PER_DAY: '5',

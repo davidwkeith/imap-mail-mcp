@@ -4,7 +4,7 @@
 <!-- The README install steps fill in the __PLACEHOLDERS__. -->
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>local.icloud-mail-mcp</string>
+  <key>Label</key><string>local.imap-mail-mcp</string>
   <key>ProgramArguments</key>
   <array>
     <string>__NODE__</string>
@@ -22,7 +22,7 @@
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
-  <key>StandardOutPath</key><string>__HOME__/Library/Logs/icloud-mail-mcp.log</string>
-  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/icloud-mail-mcp.log</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/imap-mail-mcp.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/imap-mail-mcp.log</string>
 </dict>
 </plist>

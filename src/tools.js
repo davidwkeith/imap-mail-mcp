@@ -87,7 +87,7 @@ export function registerTools(server, { mail, config, store, log }) {
     return { content: [{
       type: 'resource',
       resource: {
-        uri: `icloud-mail://${encodeURIComponent(args.mailbox)}/${args.uid}/${args.index}`,
+        uri: `imap-mail://${encodeURIComponent(args.mailbox)}/${args.uid}/${args.index}`,
         mimeType: att.contentType,
         blob: att.content.toString('base64'),
       },

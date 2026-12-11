@@ -1,4 +1,4 @@
-# icloud-mail-mcp
+# imap-mail-mcp
 
 A remote [MCP](https://modelcontextprotocol.io) server that gives Claude access to one mail account over IMAP and SMTP. The defaults are for iCloud Mail, but it works with any mail service that lets you sign in to IMAP and SMTP with a password or an app password.
 
@@ -45,7 +45,7 @@ The server reads its settings from environment variables. The service files in `
 | `SMTP_HOST`, `SMTP_PORT` | `smtp.mail.me.com`, `587` | The SMTP server. |
 | `SMTP_SECURE` | `0` | `1` for implicit TLS, usually on port 465. With `0`, the server must offer STARTTLS. |
 | `PORT` | `8787` | The local port. The server listens on 127.0.0.1 only. |
-| `DATA_DIR` | `~/Library/Application Support/icloud-mail-mcp` on macOS, `~/.local/share/icloud-mail-mcp` on Linux | Where the OAuth and passkey state is kept. |
+| `DATA_DIR` | `~/Library/Application Support/imap-mail-mcp` on macOS, `~/.local/share/imap-mail-mcp` on Linux | Where the OAuth and passkey state is kept. |
 | `SENDS_PER_DAY` | `20` | The most drafts `send_draft` can send in one day. |
 | `CALLS_PER_MINUTE` | `60` | The most tool calls in one minute. |
 
@@ -65,8 +65,8 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
 1. Get the code and install it:
 
    ```sh
-   git clone https://github.com/davidwkeith/icloud-mail-mcp.git
-   cd icloud-mail-mcp
+   git clone https://github.com/davidwkeith/imap-mail-mcp.git
+   cd imap-mail-mcp
    npm ci --omit=dev
    ```
 
@@ -86,10 +86,10 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
    - **Linux:** put the password in a file that only you can read:
 
      ```sh
-     mkdir -p ~/.config/icloud-mail-mcp
-     install -m 600 /dev/null ~/.config/icloud-mail-mcp/password
+     mkdir -p ~/.config/imap-mail-mcp
+     install -m 600 /dev/null ~/.config/imap-mail-mcp/password
      # Open the file in an editor and paste the app password.
-     export MAIL_PASSWORD_FILE=~/.config/icloud-mail-mcp/password
+     export MAIL_PASSWORD_FILE=~/.config/imap-mail-mcp/password
      ```
 
 4. Test the sign-in:
@@ -106,8 +106,8 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
      sed -e "s#__NODE__#$(command -v node)#g" -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" \
          -e "s#__MAIL_USER__#$MAIL_USER#g" -e "s#__MAIL_FROM__#${MAIL_FROM:-$MAIL_USER}#g" \
          -e "s#__PUBLIC_URL__#$PUBLIC_URL#g" \
-       deploy/macos/icloud-mail-mcp.plist > ~/Library/LaunchAgents/local.icloud-mail-mcp.plist
-     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.icloud-mail-mcp.plist
+       deploy/macos/imap-mail-mcp.plist > ~/Library/LaunchAgents/local.imap-mail-mcp.plist
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.imap-mail-mcp.plist
      ```
 
      Add the other variables you set to the plist's `EnvironmentVariables`.
@@ -119,9 +119,9 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
      sed -e "s#__NODE__#$(command -v node)#g" -e "s#__REPO__#$PWD#g" \
          -e "s#__MAIL_USER__#$MAIL_USER#g" -e "s#__MAIL_FROM__#${MAIL_FROM:-$MAIL_USER}#g" \
          -e "s#__PUBLIC_URL__#$PUBLIC_URL#g" \
-       deploy/linux/icloud-mail-mcp.service > ~/.config/systemd/user/icloud-mail-mcp.service
+       deploy/linux/imap-mail-mcp.service > ~/.config/systemd/user/imap-mail-mcp.service
      systemctl --user daemon-reload
-     systemctl --user enable --now icloud-mail-mcp
+     systemctl --user enable --now imap-mail-mcp
      ```
 
      Add the other variables you set as `Environment=` lines.
@@ -170,8 +170,8 @@ Any one of these works:
 
 There is one JSON line for each event: the time, the event name, a status and a short code. The log holds no mail text, addresses or secrets.
 
-- macOS: `~/Library/Logs/icloud-mail-mcp.log`
-- Linux: `journalctl --user -u icloud-mail-mcp`
+- macOS: `~/Library/Logs/imap-mail-mcp.log`
+- Linux: `journalctl --user -u imap-mail-mcp`
 
 ## Test
 
