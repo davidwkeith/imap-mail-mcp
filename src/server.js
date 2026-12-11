@@ -74,6 +74,8 @@ export function createApp(config = loadConfig()) {
     issuerUrl: config.publicUrl,
     resourceServerUrl: config.mcpUrl,
     resourceName: 'Mail',
+    // The secret lasts as long as the client. Revoke ends both.
+    clientRegistrationOptions: { clientSecretExpirySeconds: 0 },
   }));
   app.use(provider.router());
 

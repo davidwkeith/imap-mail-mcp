@@ -70,14 +70,14 @@ after(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-async function startAuthorize() {
-  const reg = await post('/register', { client_name: 'Claude', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' });
+async function startAuthorize(method = 'none') {
+  const reg = await post('/register', { client_name: 'Claude', redirect_uris: [REDIRECT], token_endpoint_auth_method: method });
   const verifier = b64u(crypto.randomBytes(32));
   const url = new URL(`${ORIGIN}/authorize`);
   Object.entries({ response_type: 'code', client_id: reg.body.client_id, redirect_uri: REDIRECT, code_challenge: b64u(sha(verifier)), code_challenge_method: 'S256', state: 's1' })
     .forEach(([k, v]) => url.searchParams.set(k, v));
   const html = await (await fetch(url)).text();
-  return { clientId: reg.body.client_id, verifier, pending: html.match(/data-pending="([^"]+)"/)[1] };
+  return { clientId: reg.body.client_id, secret: reg.body.client_secret, verifier, pending: html.match(/data-pending="([^"]+)"/)[1] };
 }
 
 test('passkey setup needs the one-time code', async () => {
@@ -111,6 +111,27 @@ test('consent with the passkey gives a code that Claude can exchange', async () 
   assert.equal(token.status, 200);
   // The pending request is used up.
   assert.equal((await post('/consent/options', { pending })).status, 400);
+});
+
+test('a client that registers with client_secret_post must send its secret', async () => {
+  const { clientId, secret, verifier, pending } = await startAuthorize('client_secret_post');
+  assert.match(secret, /^[0-9a-f]{64}$/);
+  const options = await post('/consent/options', { pending });
+  const verified = await post('/consent/verify', { pending, response: test.auth.get(options.body) });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  const code = new URL(verified.body.redirect).searchParams.get('code');
+  const exchange = (extra) => fetch(`${ORIGIN}/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT, ...extra }),
+  });
+  assert.equal((await exchange({})).status, 400);
+  assert.equal((await exchange({ client_secret: 'wrong' })).status, 400);
+  assert.equal((await exchange({ client_secret: secret })).status, 200);
+});
+
+test('registration refuses client_secret_basic', async () => {
+  const reg = await post('/register', { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_basic' });
+  assert.equal(reg.status, 400);
 });
 
 test('a different key, or a replayed answer, cannot approve', async () => {
