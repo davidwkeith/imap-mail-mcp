@@ -55,6 +55,12 @@ export function createApp(config = loadConfig()) {
     next();
   });
 
+  // Pick up changes that the setup command made to the state file (a new setup code, revoke).
+  app.use((_req, _res, next) => {
+    store.refresh();
+    next();
+  });
+
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
   app.use('/static', express.static(path.join(here, '..', 'public'), { maxAge: '1h' }));
   app.get('/static/webauthn.js', (_req, res) =>

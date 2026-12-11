@@ -22,9 +22,25 @@ export class Store {
   constructor(dataDir) {
     this.file = path.join(dataDir, 'state.json');
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    this.data = fs.existsSync(this.file)
-      ? { ...EMPTY(), ...JSON.parse(fs.readFileSync(this.file, 'utf8')) }
-      : EMPTY();
+    this.mtimeMs = 0;
+    this.data = EMPTY();
+    this.load();
+  }
+
+  // Read the file again. The setup command (passkey, revoke) writes it while the server runs.
+  load() {
+    if (!fs.existsSync(this.file)) return;
+    this.data = { ...EMPTY(), ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+    this.mtimeMs = fs.statSync(this.file).mtimeMs;
+  }
+
+  // Reload only when another process changed the file since this one last read or wrote it.
+  refresh() {
+    try {
+      if (fs.statSync(this.file).mtimeMs !== this.mtimeMs) this.load();
+    } catch {
+      // No file yet: keep the data in memory.
+    }
   }
 
   save() {
@@ -32,6 +48,7 @@ export class Store {
     const tmp = `${this.file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
+    this.mtimeMs = fs.statSync(this.file).mtimeMs;
   }
 
   prune(now = Date.now()) {
