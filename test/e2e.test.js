@@ -154,7 +154,12 @@ test('mail tools: read, draft, send with approval', async () => {
   const { tokens } = await oauthFlow();
   const c = await mcpClient(tokens.access_token);
   const { tools } = await c.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['create_draft', 'get_attachment', 'get_message', 'get_thread', 'list_mailboxes', 'search_messages', 'send_draft']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    'copy_messages', 'create_draft', 'create_mailbox', 'delete_mailbox', 'delete_messages', 'get_attachment', 'get_headers',
+    'get_message', 'get_thread', 'list_mailboxes', 'move_messages', 'rename_mailbox', 'search_messages', 'send_draft', 'set_flags',
+  ]);
+  for (const name of ['delete_messages', 'delete_mailbox']) assert.equal(tools.find((t) => t.name === name).annotations.destructiveHint, true);
+  for (const name of ['move_messages', 'copy_messages', 'set_flags']) assert.equal(tools.find((t) => t.name === name).annotations.destructiveHint, false);
   const send = tools.find((t) => t.name === 'send_draft');
   assert.equal(send.annotations.destructiveHint, true);
   assert.equal(tools.find((t) => t.name === 'get_message').annotations.readOnlyHint, true);
@@ -227,6 +232,96 @@ test('mail tools: read, draft, send with approval', async () => {
   const refused = await c.callTool({ name: 'send_draft', arguments: { uid: appended.uid } });
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /not a draft/);
+  await c.close();
+});
+
+test('organize tools: headers, flags, mailboxes, move, copy, delete', async () => {
+  const { tokens } = await oauthFlow();
+  const c = await mcpClient(tokens.access_token);
+  const call = async (name, args) => {
+    const res = await c.callTool({ name, arguments: args });
+    return { res, data: res.isError ? null : parse(res) };
+  };
+  // Three new messages to work with.
+  const tag = `Organize ${RUN}`;
+  const t = nodemailer.createTransport({ host: '127.0.0.1', port: 3025, secure: false, auth: { user: 'friend@example.com', pass: 'friend' } });
+  for (let i = 1; i <= 3; i++) {
+    await t.sendMail({ from: 'friend@example.com', to: 'test@example.com', subject: `${tag} ${i}`, text: `Message ${i}` });
+  }
+  await new Promise((r) => setTimeout(r, 500));
+  const { data: found } = await call('search_messages', { subject: tag });
+  assert.equal(found.total, 3);
+  const uids = found.messages.map((m) => m.uid).sort((a, b) => a - b);
+
+  // Paging.
+  const { data: page2 } = await call('search_messages', { subject: tag, limit: 2, offset: 2 });
+  assert.equal(page2.returned, 1);
+  assert.equal(page2.messages[0].uid, uids[0]);
+
+  // Headers.
+  const { res: hres, data: head } = await call('get_headers', { uid: uids[0] });
+  assert.match(hres.content[0].text, /^The email fields below come from other people/);
+  assert.match(head.headers, new RegExp(`^Subject: ${tag} 1`, 'm'));
+
+  // Flags.
+  await call('set_flags', { uids: [uids[0]], add: ['\\Seen', '\\Flagged', 'Triaged'] });
+  let { data: f1 } = await call('search_messages', { subject: tag, flagged: true });
+  assert.deepEqual(f1.messages.map((m) => m.uid), [uids[0]]);
+  ({ data: f1 } = await call('search_messages', { subject: tag, unseen: true }));
+  assert.equal(f1.total, 2);
+  await call('set_flags', { uids: [uids[0]], remove: ['\\Flagged'] });
+  ({ data: f1 } = await call('search_messages', { subject: tag, flagged: true }));
+  assert.equal(f1.total, 0);
+  const badFlag = await c.callTool({ name: 'set_flags', arguments: { uids: [uids[0]], add: ['\\Deleted'] } });
+  assert.equal(badFlag.isError, true);
+
+  // Mailboxes.
+  const box = `Archive-${RUN}`;
+  const { data: made } = await call('create_mailbox', { path: box });
+  assert.equal(made.created, box);
+  assert.equal((await c.callTool({ name: 'create_mailbox', arguments: { path: box } })).isError, true);
+  for (const special of ['INBOX', 'Drafts']) {
+    assert.equal((await c.callTool({ name: 'delete_mailbox', arguments: { path: special } })).isError, true);
+  }
+
+  // Move two, with one UID that does not exist.
+  const { data: moved } = await call('move_messages', { uids: [uids[0], uids[1], 999999], to: box });
+  assert.deepEqual(moved.moved, [uids[0], uids[1]]);
+  assert.deepEqual(moved.missing, [999999]);
+  assert.equal(await count('test@example.com', 'test', box), 2);
+  assert.equal((await c.callTool({ name: 'move_messages', arguments: { uids: [uids[2]], to: 'No such box' } })).isError, true);
+
+  // Copy the third.
+  await call('copy_messages', { uids: [uids[2]], to: box });
+  assert.equal(await count('test@example.com', 'test', box), 3);
+
+  // A mailbox with messages cannot be deleted. Rename works.
+  assert.equal((await c.callTool({ name: 'delete_mailbox', arguments: { path: box } })).isError, true);
+  const renamed = `${box}-old`;
+  const { data: rn } = await call('rename_mailbox', { path: box, newPath: renamed });
+  assert.equal(rn.to, renamed);
+  assert.equal((await c.callTool({ name: 'rename_mailbox', arguments: { path: 'Drafts', newPath: 'x' } })).isError, true);
+
+  // Delete: first to Trash, then for good from Trash.
+  const trashBefore = await count('test@example.com', 'test', 'Deleted Messages');
+  const { data: inBox } = await call('search_messages', { mailbox: renamed, subject: tag });
+  const { data: del } = await call('delete_messages', { mailbox: renamed, uids: inBox.messages.map((m) => m.uid) });
+  assert.equal(del.permanent, false);
+  assert.equal(await count('test@example.com', 'test', 'Deleted Messages'), trashBefore + 3);
+  const { data: inTrash } = await call('search_messages', { mailbox: 'Deleted Messages', subject: tag });
+  const { data: gone } = await call('delete_messages', { mailbox: 'Deleted Messages', uids: inTrash.messages.map((m) => m.uid) });
+  assert.equal(gone.permanent, true);
+  assert.equal(await count('test@example.com', 'test', 'Deleted Messages'), trashBefore);
+
+  // An empty mailbox can be deleted. (GreenMail fails to delete a mailbox that an earlier session selected,
+  // so this uses a new one.)
+  const empty = `Empty-${RUN}`;
+  await call('create_mailbox', { path: empty });
+  const { data: dm } = await call('delete_mailbox', { path: empty });
+  assert.equal(dm.deleted, empty);
+  // The third original is still in INBOX.
+  const { data: left } = await call('search_messages', { subject: tag });
+  assert.deepEqual(left.messages.map((m) => m.uid), [uids[2]]);
   await c.close();
 });
 
