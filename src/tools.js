@@ -1,4 +1,5 @@
-// MCP tools. Read tools have readOnlyHint. send_draft is the only tool that reaches other people.
+// MCP tools. Read tools have readOnlyHint. Tools that can lose mail have destructiveHint.
+// send_draft is the only tool that reaches other people.
 import { z } from 'zod';
 import { MailError } from './mail.js';
 
@@ -12,6 +13,13 @@ const json = (label, value) => ({
 const mailboxArg = z.string().max(256).default('INBOX').describe('Mailbox path, for example INBOX or "Sent Messages".');
 const uidArg = z.number().int().positive().describe('Message UID from search_messages.');
 const addr = z.string().email().max(320);
+const uidsArg = z.array(z.number().int().positive()).min(1).max(500).describe('Message UIDs from search_messages, at most 500.');
+const pathArg = z.string().min(1).max(256);
+// System flags that Claude may set. \\Deleted is left out: use delete_messages. Keywords are custom labels.
+const flagArg = z.union([
+  z.enum(['\\Seen', '\\Flagged', '\\Answered']),
+  z.string().regex(/^[A-Za-z0-9$_.-]{1,64}$/, 'A keyword has letters, digits, $ _ . - only.'),
+]);
 
 export function registerTools(server, { mail, config, store, log }) {
   const wrap = (name, fn) => async (args) => {
@@ -36,7 +44,7 @@ export function registerTools(server, { mail, config, store, log }) {
 
   server.registerTool('search_messages', {
     title: 'Search messages',
-    description: `Search one mailbox. Returns at most ${config.limits.searchMax} messages, newest first. Opening results does not mark them as read.`,
+    description: `Search one mailbox. Returns at most ${config.limits.searchMax} messages, newest first; use offset to see more. total is the number of all matches. Opening results does not mark them as read.`,
     inputSchema: {
       mailbox: mailboxArg,
       text: z.string().max(200).optional().describe('Words in the headers or body.'),
@@ -46,6 +54,11 @@ export function registerTools(server, { mail, config, store, log }) {
       since: z.string().date().optional().describe('YYYY-MM-DD'),
       before: z.string().date().optional().describe('YYYY-MM-DD'),
       unseen: z.boolean().optional().describe('Only unread messages.'),
+      flagged: z.boolean().optional().describe('true for flagged messages only, false for unflagged only.'),
+      answered: z.boolean().optional().describe('true for answered messages only, false for unanswered only.'),
+      larger: z.number().int().positive().optional().describe('Only messages larger than this many bytes.'),
+      smaller: z.number().int().positive().optional().describe('Only messages smaller than this many bytes.'),
+      offset: z.number().int().min(0).optional().describe('Skip this many of the newest matches, to page through results.'),
       limit: z.number().int().min(1).max(config.limits.searchMax).optional(),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -57,6 +70,13 @@ export function registerTools(server, { mail, config, store, log }) {
     inputSchema: { mailbox: mailboxArg, uid: uidArg },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap('get_message', async (args) => json(UNTRUSTED, await mail.getMessage(args))));
+
+  server.registerTool('get_headers', {
+    title: 'Get headers',
+    description: 'Read the raw header block of one message, for example to check SPF, DKIM and DMARC results. The message stays unread.',
+    inputSchema: { mailbox: mailboxArg, uid: uidArg },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap('get_headers', async (args) => json(UNTRUSTED, await mail.getHeaders(args))));
 
   server.registerTool('get_thread', {
     title: 'Get thread',
@@ -133,4 +153,67 @@ export function registerTools(server, { mail, config, store, log }) {
     });
     return json('Sent.', result);
   }));
+
+  const organize = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+
+  server.registerTool('move_messages', {
+    title: 'Move messages',
+    description: 'Move messages from one mailbox to another, for example from INBOX to Archive. The answer gives their new UIDs.',
+    inputSchema: { mailbox: mailboxArg, uids: uidsArg, to: pathArg.describe('The mailbox to move them to.') },
+    annotations: { ...organize, idempotentHint: false },
+  }, wrap('move_messages', async (args) => json('Moved.', await mail.moveMessages(args))));
+
+  server.registerTool('copy_messages', {
+    title: 'Copy messages',
+    description: 'Copy messages to another mailbox. The originals stay where they are.',
+    inputSchema: { mailbox: mailboxArg, uids: uidsArg, to: pathArg.describe('The mailbox to copy them to.') },
+    annotations: { ...organize, idempotentHint: false },
+  }, wrap('copy_messages', async (args) => json('Copied.', await mail.copyMessages(args))));
+
+  server.registerTool('set_flags', {
+    title: 'Set flags',
+    description: 'Add or remove flags on messages: \\Seen (read), \\Flagged, \\Answered, or a keyword label. To delete, use delete_messages.',
+    inputSchema: {
+      mailbox: mailboxArg,
+      uids: uidsArg,
+      add: z.array(flagArg).max(10).default([]),
+      remove: z.array(flagArg).max(10).default([]),
+    },
+    annotations: { ...organize, idempotentHint: true },
+  }, wrap('set_flags', async (args) => json('Flags changed.', await mail.setFlags(args))));
+
+  server.registerTool('delete_messages', {
+    title: 'Delete messages',
+    description: 'Move messages to Trash, where you can restore them. If the messages are already in Trash, or permanent is true, they are deleted for good and cannot be restored.',
+    inputSchema: {
+      mailbox: mailboxArg,
+      uids: uidsArg,
+      permanent: z.boolean().default(false).describe('Delete for good instead of moving to Trash.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, wrap('delete_messages', async (args) => {
+    const result = await mail.deleteMessages(args);
+    return json(result.permanent ? 'Deleted for good.' : 'Moved to Trash.', result);
+  }));
+
+  server.registerTool('create_mailbox', {
+    title: 'Create mailbox',
+    description: 'Make a new mailbox (folder). Use "/" or the server\'s separator for a mailbox inside another, as list_mailboxes shows.',
+    inputSchema: { path: pathArg },
+    annotations: { ...organize, idempotentHint: false },
+  }, wrap('create_mailbox', async (args) => json('Created.', await mail.createMailbox(args))));
+
+  server.registerTool('rename_mailbox', {
+    title: 'Rename mailbox',
+    description: 'Rename or move a mailbox. INBOX, Drafts, Sent, Trash, Junk and Archive cannot be renamed here.',
+    inputSchema: { path: pathArg, newPath: pathArg },
+    annotations: { ...organize, idempotentHint: false },
+  }, wrap('rename_mailbox', async (args) => json('Renamed.', await mail.renameMailbox(args))));
+
+  server.registerTool('delete_mailbox', {
+    title: 'Delete mailbox',
+    description: 'Delete an empty mailbox. A mailbox that still holds messages, and the special mailboxes, cannot be deleted here.',
+    inputSchema: { path: pathArg },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, wrap('delete_mailbox', async (args) => json('Deleted.', await mail.deleteMailbox(args))));
 }

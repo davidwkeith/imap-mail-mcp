@@ -2,8 +2,8 @@
 
 A remote [MCP](https://modelcontextprotocol.io) server that gives Claude access to one mail account over IMAP and SMTP. The defaults are for iCloud Mail, but it works with any mail service that lets you sign in to IMAP and SMTP with a password or an app password.
 
-- Claude can read mail and save drafts.
-- Claude can send only a draft that is already in your Drafts mailbox. Set `send_draft` to "Needs approval" in Claude, so that you approve each send.
+- Claude can read, search and organize mail (move, copy, flag, delete, and manage mailboxes), and save drafts.
+- Claude can send only a draft that is already in your Drafts mailbox. Set `send_draft` to "Needs approval" in Claude, so that you approve each send. Also set `delete_messages` and `delete_mailbox` to "Needs approval", because they can lose mail.
 - The app password stays in the macOS Keychain, or in a file that only you can read.
 - Claude signs in with OAuth. You approve the connection with a passkey.
 
@@ -14,10 +14,18 @@ It runs on a computer that you control. Claude reaches it at a public HTTPS addr
 | Tool | Does | Changes mail |
 | --- | --- | --- |
 | `list_mailboxes` | Lists mailboxes with counts | No |
-| `search_messages` | Searches one mailbox, 25 results at most | No |
+| `search_messages` | Searches one mailbox by text, sender, date, flags or size, 25 results a page | No |
 | `get_message` | Reads one message as plain text, cut at 32 KB | No (the message stays unread) |
+| `get_headers` | Reads the raw headers of one message, for example SPF, DKIM and DMARC results | No |
 | `get_thread` | Lists the messages of one thread | No |
 | `get_attachment` | Gets one attachment, 2 MB at most | No |
+| `move_messages` | Moves up to 500 messages to another mailbox | Moves mail |
+| `copy_messages` | Copies up to 500 messages to another mailbox | Adds copies |
+| `set_flags` | Adds or removes `\Seen`, `\Flagged`, `\Answered` or a keyword | Changes flags |
+| `delete_messages` | Moves messages to Trash. In Trash, or with `permanent`, deletes them for good | Can lose mail |
+| `create_mailbox` | Makes a mailbox | Adds a mailbox |
+| `rename_mailbox` | Renames a mailbox, but not INBOX or a special mailbox | Renames a mailbox |
+| `delete_mailbox` | Deletes an empty mailbox, but not INBOX or a special mailbox | Deletes a mailbox |
 | `create_draft` | Saves a draft in Drafts | Adds a draft |
 | `send_draft` | Sends a saved draft by its UID, copies it to Sent, moves the draft to Trash | Sends mail |
 

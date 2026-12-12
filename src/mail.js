@@ -1,4 +1,4 @@
-// One mail account over IMAP (read, drafts) and SMTP (send a saved draft). The defaults are iCloud Mail's.
+// One mail account over IMAP (read, organize, drafts) and SMTP (send a saved draft). The defaults are iCloud Mail's.
 // Each call opens one IMAP connection and closes it at the end.
 import { ImapFlow } from 'imapflow';
 import nodemailer from 'nodemailer';
@@ -68,7 +68,7 @@ export class Mail {
     });
   }
 
-  async search({ mailbox = 'INBOX', text, from, to, subject, since, before, unseen, limit }) {
+  async search({ mailbox = 'INBOX', text, from, to, subject, since, before, unseen, flagged, answered, larger, smaller, offset = 0, limit }) {
     const max = Math.min(limit || this.config.limits.searchMax, this.config.limits.searchMax);
     return this.withClient(async (client) => {
       const lock = await client.getMailboxLock(mailbox, { readOnly: true });
@@ -81,9 +81,13 @@ export class Mail {
         if (since) query.since = new Date(since);
         if (before) query.before = new Date(before);
         if (unseen) query.seen = false;
+        if (flagged !== undefined) query.flagged = flagged;
+        if (answered !== undefined) query.answered = answered;
+        if (larger) query.larger = larger;
+        if (smaller) query.smaller = smaller;
         if (!Object.keys(query).length) query.all = true;
         const uids = (await client.search(query, { uid: true })) || [];
-        const pick = uids.sort((a, b) => b - a).slice(0, max);
+        const pick = uids.sort((a, b) => b - a).slice(offset, offset + max);
         const results = [];
         if (pick.length) {
           for await (const msg of client.fetch(pick.join(','), { uid: true, envelope: true, flags: true, size: true }, { uid: true })) {
@@ -91,7 +95,7 @@ export class Mail {
           }
         }
         results.sort((a, b) => b.uid - a.uid);
-        return { mailbox, total: uids.length, returned: results.length, messages: results };
+        return { mailbox, total: uids.length, offset, returned: results.length, messages: results };
       } finally {
         lock.release();
       }
@@ -162,6 +166,20 @@ export class Mail {
           size: a.size,
         })),
       };
+    });
+  }
+
+  async getHeaders({ mailbox = 'INBOX', uid }) {
+    return this.withClient(async (client) => {
+      const lock = await client.getMailboxLock(mailbox, { readOnly: true });
+      try {
+        const msg = await client.fetchOne(String(uid), { uid: true, headers: true }, { uid: true });
+        if (!msg?.headers) throw new MailError(`No message with UID ${uid} in ${mailbox}.`);
+        const headers = truncate(msg.headers.toString('utf8'), this.config.limits.bodyBytes);
+        return { mailbox, uid, headers: headers.text, headersTruncated: headers.truncated };
+      } finally {
+        lock.release();
+      }
     });
   }
 
@@ -285,4 +303,125 @@ export class Mail {
       return { sent: true, recipients, subject: parsed.subject || '', savedTo: sent, draftMovedTo: trash };
     });
   }
+
+  // --- Organize: these change mail in your account but reach no one else. ---
+
+  // Opens the mailbox for writing and keeps only the UIDs that are in it.
+  async withMessages(client, mailbox, uids, fn) {
+    const lock = await client.getMailboxLock(mailbox);
+    try {
+      const unique = [...new Set(uids)].sort((a, b) => a - b);
+      const found = (await client.search({ uid: unique.join(',') }, { uid: true })) || [];
+      const have = new Set(found);
+      const missing = unique.filter((u) => !have.has(u));
+      const present = unique.filter((u) => have.has(u));
+      if (!present.length) throw new MailError(`None of those UIDs are in ${mailbox}.`);
+      return { ...(await fn(present.join(','), present)), missing };
+    } finally {
+      lock.release();
+    }
+  }
+
+  async mailboxExists(client, path) {
+    const boxes = await client.list();
+    return boxes.find((b) => b.path === path);
+  }
+
+  async requireMailbox(client, path) {
+    const box = await this.mailboxExists(client, path);
+    if (!box || box.flags?.has('\\Noselect')) throw new MailError(`No mailbox named "${path}". Use list_mailboxes to see the names.`);
+    return box;
+  }
+
+  async moveMessages({ mailbox = 'INBOX', uids, to }) {
+    if (mailbox === to) throw new MailError('The messages are already in that mailbox.');
+    return this.withClient(async (client) => {
+      await this.requireMailbox(client, to);
+      return this.withMessages(client, mailbox, uids, async (range, present) => {
+        const res = await client.messageMove(range, to, { uid: true });
+        if (!res) throw new MailError('The mail server did not move the messages.');
+        return { from: mailbox, to, moved: present, newUids: uidMap(res) };
+      });
+    });
+  }
+
+  async copyMessages({ mailbox = 'INBOX', uids, to }) {
+    return this.withClient(async (client) => {
+      await this.requireMailbox(client, to);
+      return this.withMessages(client, mailbox, uids, async (range, present) => {
+        const res = await client.messageCopy(range, to, { uid: true });
+        if (!res) throw new MailError('The mail server did not copy the messages.');
+        return { from: mailbox, to, copied: present, newUids: uidMap(res) };
+      });
+    });
+  }
+
+  async setFlags({ mailbox = 'INBOX', uids, add = [], remove = [] }) {
+    if (!add.length && !remove.length) throw new MailError('Give at least one flag to add or remove.');
+    const clash = add.filter((f) => remove.includes(f));
+    if (clash.length) throw new MailError(`A flag cannot be added and removed at once: ${clash.join(', ')}.`);
+    return this.withClient(async (client) => this.withMessages(client, mailbox, uids, async (range, present) => {
+      if (add.length) await client.messageFlagsAdd(range, add, { uid: true });
+      if (remove.length) await client.messageFlagsRemove(range, remove, { uid: true });
+      return { mailbox, changed: present, added: add, removed: remove };
+    }));
+  }
+
+  // Moves messages to Trash. In Trash, or with permanent, it deletes them for good (UID EXPUNGE).
+  async deleteMessages({ mailbox = 'INBOX', uids, permanent = false }) {
+    return this.withClient(async (client) => {
+      const trash = await this.specialMailbox(client, '\\Trash', ['Deleted Messages', 'Trash', 'Deleted Items', 'Deleted']);
+      const forGood = permanent || mailbox === trash;
+      return this.withMessages(client, mailbox, uids, async (range, present) => {
+        if (forGood) {
+          const ok = await client.messageDelete(range, { uid: true });
+          if (!ok) throw new MailError('The mail server did not delete the messages.');
+          return { mailbox, deleted: present, permanent: true };
+        }
+        const res = await client.messageMove(range, trash, { uid: true });
+        if (!res) throw new MailError('The mail server did not move the messages to Trash.');
+        return { mailbox, movedToTrash: present, trash, newUids: uidMap(res), permanent: false };
+      });
+    });
+  }
+
+  // Special mailboxes (Inbox, Drafts, Sent, Trash, Junk, Archive) cannot be renamed or deleted here.
+  async protectedMailbox(client, path) {
+    if (path.toUpperCase() === 'INBOX') return true;
+    const box = await this.mailboxExists(client, path);
+    return Boolean(box?.specialUse);
+  }
+
+  async createMailbox({ path }) {
+    return this.withClient(async (client) => {
+      if (await this.mailboxExists(client, path)) throw new MailError(`A mailbox named "${path}" already exists.`);
+      const res = await client.mailboxCreate(path);
+      return { created: res?.path || path };
+    });
+  }
+
+  async renameMailbox({ path, newPath }) {
+    return this.withClient(async (client) => {
+      await this.requireMailbox(client, path);
+      if (await this.protectedMailbox(client, path)) throw new MailError(`"${path}" is a special mailbox and cannot be renamed here.`);
+      if (await this.mailboxExists(client, newPath)) throw new MailError(`A mailbox named "${newPath}" already exists.`);
+      const res = await client.mailboxRename(path, newPath);
+      return { renamed: path, to: res?.newPath || newPath };
+    });
+  }
+
+  async deleteMailbox({ path }) {
+    return this.withClient(async (client) => {
+      await this.requireMailbox(client, path);
+      if (await this.protectedMailbox(client, path)) throw new MailError(`"${path}" is a special mailbox and cannot be deleted here.`);
+      const status = await client.status(path, { messages: true });
+      if (status.messages > 0) {
+        throw new MailError(`"${path}" still holds ${status.messages} messages. Move or delete them first.`);
+      }
+      await client.mailboxDelete(path);
+      return { deleted: path };
+    });
+  }
 }
+
+const uidMap = (res) => (res?.uidMap ? Object.fromEntries([...res.uidMap.entries()]) : null);
