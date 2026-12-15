@@ -26,10 +26,22 @@ It runs on a computer that you control. Claude reaches it at a public HTTPS addr
 | `create_mailbox` | Makes a mailbox | Adds a mailbox |
 | `rename_mailbox` | Renames a mailbox, but not INBOX or a special mailbox | Renames a mailbox |
 | `delete_mailbox` | Deletes an empty mailbox, but not INBOX or a special mailbox | Deletes a mailbox |
-| `create_draft` | Saves a draft in Drafts | Adds a draft |
+| `create_draft` | Saves a plain-text draft in Drafts, with up to 10 attachments (2 MB together) | Adds a draft |
 | `send_draft` | Sends a saved draft by its UID, copies it to Sent, moves the draft to Trash | Sends mail |
 
 The server finds Drafts, Sent and Trash by their IMAP special-use flags. If the server has no flags, it looks for the usual names, for example "Sent Messages", "Sent" and "Sent Items".
+
+### Attachments in a draft
+
+`create_draft` takes an `attachments` list. Each item has a file name, the file as base64, and a content type if you want to set it:
+
+```json
+"attachments": [
+  { "filename": "evidence.pdf", "contentType": "application/pdf", "content": "JVBERi0xLjQK..." }
+]
+```
+
+The server is remote, so it cannot read files on Claude's side. Claude sends the bytes. If you leave out `contentType`, the server finds it from the file name. The result lists each file with its name, type and size, so you can check them before `send_draft`. `send_draft` sends the draft as it is saved, with its attachments.
 
 ## Requirements
 
@@ -56,6 +68,7 @@ The server reads its settings from environment variables. The service files in `
 | `DATA_DIR` | `~/Library/Application Support/imap-mail-mcp` on macOS, `~/.local/share/imap-mail-mcp` on Linux | Where the OAuth and passkey state is kept. |
 | `SENDS_PER_DAY` | `20` | The most drafts `send_draft` can send in one day. |
 | `CALLS_PER_MINUTE` | `60` | The most tool calls in one minute. |
+| `ATTACHMENT_MAX_BYTES` | `2097152` (2 MB) | The largest file that `get_attachment` returns, and the most that the attachments of one `create_draft` can be together. |
 
 ### iCloud Mail
 
@@ -241,7 +254,7 @@ docker run -d --name greenmail --network host \
 npm test
 ```
 
-`test/passkey.test.js` uses a software authenticator in place of a real passkey. It and `test/config.test.js` need no mail server.
+`test/passkey.test.js` uses a software authenticator in place of a real passkey. It, `test/config.test.js`, `test/body.test.js` and `test/attachments.test.js` need no mail server.
 
 ## License
 

@@ -8,6 +8,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -232,6 +233,49 @@ test('mail tools: read, draft, send with approval', async () => {
   const refused = await c.callTool({ name: 'send_draft', arguments: { uid: appended.uid } });
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /not a draft/);
+  await c.close();
+});
+
+test('create_draft with attachments, then send_draft sends them', async () => {
+  const { tokens } = await oauthFlow();
+  const c = await mcpClient(tokens.access_token);
+  // 900 KB: its base64 is larger than the old 1 MB request limit.
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(900 * 1024)]);
+  const subject = `Evidence ${RUN}`;
+  const created = await c.callTool({ name: 'create_draft', arguments: {
+    to: ['friend@example.com'], subject, body: 'The file is attached.',
+    attachments: [
+      { filename: 'evidence.pdf', contentType: 'application/pdf', content: pdf.toString('base64') },
+      { filename: 'notes.txt', content: Buffer.from('One\nTwo\n').toString('base64') },
+    ],
+  } });
+  assert.ok(!created.isError, created.content[0].text);
+  const draft = parse(created);
+  assert.deepEqual(draft.attachments, [
+    { filename: 'evidence.pdf', contentType: 'application/pdf', size: pdf.length },
+    { filename: 'notes.txt', contentType: 'text/plain', size: 8 },
+  ]);
+
+  const bad = await c.callTool({ name: 'create_draft', arguments: {
+    to: ['friend@example.com'], body: 'x', attachments: [{ filename: 'x.pdf', content: 'not base64!' }],
+  } });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /not valid base64/);
+
+  const sent = await c.callTool({ name: 'send_draft', arguments: { uid: draft.uid } });
+  assert.ok(!sent.isError, sent.content[0].text);
+  await new Promise((r) => setTimeout(r, 500));
+  const f = imap('friend@example.com', 'friend');
+  await f.connect();
+  await f.mailboxOpen('INBOX');
+  const [hit] = await f.search({ subject });
+  const got = await f.fetchOne(String(hit), { source: true });
+  await f.logout();
+  const parsed = await simpleParser(got.source);
+  assert.match(parsed.text, /The file is attached/);
+  assert.deepEqual(parsed.attachments.map((a) => a.filename), ['evidence.pdf', 'notes.txt']);
+  assert.ok(parsed.attachments[0].content.equals(pdf));
+  assert.equal(parsed.attachments[1].content.toString(), 'One\nTwo\n');
   await c.close();
 });
 

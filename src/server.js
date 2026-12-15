@@ -104,7 +104,9 @@ export function createApp(config = loadConfig()) {
     await transport.handleRequest(req, res, req.body);
   };
 
-  app.post('/mcp', bearer, rateLimit(config.limits.callsPerMinute), express.json({ limit: '1mb' }), (req, res) => {
+  // Room for create_draft: its attachments as base64 (4 bytes for each 3), plus the body and the rest.
+  const bodyLimit = Math.max(1024 * 1024, Math.ceil(config.limits.attachmentBytes / 3) * 4 + 512 * 1024);
+  app.post('/mcp', bearer, rateLimit(config.limits.callsPerMinute), express.json({ limit: bodyLimit }), (req, res) => {
     handle(req, res).catch((err) => {
       console.error(err);
       if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
