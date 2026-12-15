@@ -196,6 +196,24 @@ Set `IMAP_HOST`, `IMAP_PORT`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_SECURE` from yo
 
 9. In Claude, open Settings > Connectors > Add custom connector. Use your `PUBLIC_URL` with `/mcp` at the end, for example `https://mail.example.com/mcp`. Approve with your passkey. Then set `send_draft` to "Needs approval".
 
+## Update
+
+Get the new code and restart the server. Run these commands in the folder where you cloned the repo:
+
+```sh
+git pull --ff-only
+npm ci --omit=dev
+```
+
+Then restart the server:
+
+- macOS: `launchctl kickstart -k gui/$(id -u)/local.imap-mail-mcp`
+- Linux: `systemctl --user restart imap-mail-mcp`
+
+The tunnel does not need a restart. Make sure that `https://$MCP_HOST/healthz` answers. If it does not, look in the [logs](#logs).
+
+A Claude chat that is already open keeps the tools that it loaded when it started. Start a new chat to use changed tools.
+
 ## Sign Claude out
 
 Any one of these works:
