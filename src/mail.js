@@ -3,6 +3,7 @@
 import { ImapFlow } from 'imapflow';
 import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer';
+import { detectMimeType } from 'nodemailer/lib/mime-funcs';
 import { simpleParser } from 'mailparser';
 import { convert as htmlToText } from 'html-to-text';
 import { readAppPassword } from './secret.js';
@@ -32,6 +33,36 @@ export function bodyText(parsed) {
   const text = parsed.text && parsed.text.trim() ? parsed.text : '';
   if (parsed.html && (!text || looksLikeCss(text))) return htmlBody(parsed.html);
   return text;
+}
+
+// Draft attachments come from Claude as base64 text, because this server cannot read files on
+// Claude's side. This checks them and turns them into the only fields that MailComposer gets:
+// filename, contentType and a Buffer. It never passes a path or a URL, so MailComposer cannot be
+// made to read a file on this computer or fetch a web page.
+export const MAX_ATTACHMENTS = 10;
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const BAD_FILENAME = /[\\/\u0000-\u001f\u007f]/;
+const CONTENT_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+export function draftAttachments(list = [], maxBytes) {
+  if (list.length > MAX_ATTACHMENTS) throw new MailError(`A draft can have at most ${MAX_ATTACHMENTS} attachments.`);
+  let total = 0;
+  return list.map(({ filename, contentType, content }, i) => {
+    const name = String(filename || '').trim();
+    if (!name || name.length > 255 || BAD_FILENAME.test(name)) {
+      throw new MailError(`Attachment ${i} needs a file name without slashes or control characters, 255 characters at most.`);
+    }
+    if (contentType && !CONTENT_TYPE.test(contentType)) throw new MailError(`Attachment ${i} has a bad content type.`);
+    const data = String(content || '').replace(/\s+/g, '');
+    if (!BASE64.test(data)) throw new MailError(`Attachment ${i} (${name}) is not valid base64.`);
+    const buf = Buffer.from(data, 'base64');
+    if (!buf.length) throw new MailError(`Attachment ${i} (${name}) is empty.`);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new MailError(`The attachments are larger than ${Math.round(maxBytes / 1024 / 1024 * 10) / 10} MB together.`);
+    }
+    return { filename: name, contentType: (contentType || detectMimeType(name)).toLowerCase(), content: buf };
+  });
 }
 
 const addressList = (field) => (field?.value || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address));
@@ -235,8 +266,10 @@ export class Mail {
     });
   }
 
-  async createDraft({ to = [], cc = [], bcc = [], subject = '', body = '', replyTo }) {
+  async createDraft({ to = [], cc = [], bcc = [], subject = '', body = '', replyTo, attachments = [] }) {
     const from = this.config.from;
+    // Check the attachments before signing in, so that a bad one fails fast.
+    const files = draftAttachments(attachments, this.config.limits.attachmentBytes);
     return this.withClient(async (client) => {
       const headers = {};
       let finalSubject = subject;
@@ -249,13 +282,19 @@ export class Mail {
         }
         if (!finalSubject) finalSubject = /^re:/i.test(parsed.subject || '') ? parsed.subject : `Re: ${parsed.subject || ''}`;
       }
-      const node = new MailComposer({ from, to, cc, bcc, subject: finalSubject, text: body, headers }).compile();
+      const node = new MailComposer({
+        from, to, cc, bcc, subject: finalSubject, text: body, headers,
+        attachments: files.map(({ filename, contentType, content }) => ({ filename, contentType, content })),
+      }).compile();
       // Keep Bcc in the saved draft so that you can see it. send_draft removes it before sending.
       node.keepBcc = true;
       const withBcc = await node.build();
       const drafts = await this.specialMailbox(client, '\\Drafts', ['Drafts']);
       const res = await client.append(drafts, withBcc, ['\\Draft', '\\Seen']);
-      return { mailbox: drafts, uid: res?.uid ?? null, subject: finalSubject, to, cc, bcc };
+      return {
+        mailbox: drafts, uid: res?.uid ?? null, subject: finalSubject, to, cc, bcc,
+        attachments: files.map(({ filename, contentType, content }) => ({ filename, contentType, size: content.length })),
+      };
     });
   }
 
