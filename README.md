@@ -15,7 +15,7 @@ It runs on a computer that you control. Claude reaches it at a public HTTPS addr
 | --- | --- | --- |
 | `list_mailboxes` | Lists mailboxes with counts | No |
 | `search_messages` | Searches one mailbox by text, sender, date, flags or size, 25 results a page | No |
-| `get_message` | Reads one message as plain text, cut at 32 KB | No (the message stays unread) |
+| `get_message` | Reads one message as plain text, cut at 32 KB. If the plain-text part is only style rules, it uses the HTML part | No (the message stays unread) |
 | `get_headers` | Reads the raw headers of one message, for example SPF, DKIM and DMARC results | No |
 | `get_thread` | Lists the messages of one thread | No |
 | `get_attachment` | Gets one attachment, 2 MB at most | No |

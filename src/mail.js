@@ -15,6 +15,25 @@ const truncate = (text, bytes) => {
   return { text: buf.subarray(0, bytes).toString('utf8').replace(/�$/, ''), truncated: true };
 };
 
+// Some senders build their plain-text part by removing the tags from their HTML, which leaves the
+// <style> rules in it as text. Rules look like "selector{ property:value; }". Three or more of them
+// in the first part of the text means the part is not real text.
+const CSS_RULE = /[^{}\n]{1,200}\{\s*[-a-z]+\s*:[^{}]{1,500}\}/gi;
+export const looksLikeCss = (text) => (text.slice(0, 16 * 1024).match(CSS_RULE) || []).length >= 3;
+
+const htmlBody = (html) => htmlToText(html, {
+  wordwrap: false,
+  selectors: [{ selector: 'img', format: 'skip' }, { selector: 'a', options: { hideLinkHrefIfSameAsText: true } }],
+});
+
+// The text of a parsed message: the plain-text part, or the HTML part made into text when there is
+// no plain-text part or the plain-text part is the sender's style rules.
+export function bodyText(parsed) {
+  const text = parsed.text && parsed.text.trim() ? parsed.text : '';
+  if (parsed.html && (!text || looksLikeCss(text))) return htmlBody(parsed.html);
+  return text;
+}
+
 const addressList = (field) => (field?.value || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address));
 const envAddresses = (list) => (list || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address));
 
@@ -131,14 +150,7 @@ export class Mail {
   }
 
   bodyText(parsed) {
-    if (parsed.text && parsed.text.trim()) return parsed.text;
-    if (parsed.html) {
-      return htmlToText(parsed.html, {
-        wordwrap: false,
-        selectors: [{ selector: 'img', format: 'skip' }, { selector: 'a', options: { hideLinkHrefIfSameAsText: true } }],
-      });
-    }
-    return '';
+    return bodyText(parsed);
   }
 
   async getMessage({ mailbox = 'INBOX', uid }) {
